@@ -44,24 +44,17 @@ fn render_tree_nodes(nodes: &BTreeMap<String, TreeNode>, depth: usize) -> String
                 ));
             } else {
                 html.push_str(&format!(
-                    "        <span class=\"tree-label\">{}</span>\n",
+                    "        <button type=\"button\" class=\"tree-branch-toggle tree-label\">{}</button>\n",
                     html_escape::encode_text(segment)
                 ));
             }
         } else {
             html.push_str("        <div class=\"tree-row\">\n");
-            if let Some(index) = node.option_index {
-                html.push_str(&format!(
-                    "            <button type=\"button\" class=\"tree-option\" data-option-index=\"{index}\">{}</button>\n",
-                    html_escape::encode_text(segment)
-                ));
-            } else {
-                html.push_str(&format!(
-                    "            <span class=\"tree-label\">{}</span>\n",
-                    html_escape::encode_text(segment)
-                ));
-            }
-            let expanded = depth == 0;
+            let expanded = depth == 0 || node.children.len() == 1;
+            html.push_str(&format!(
+                "            <button type=\"button\" class=\"tree-branch-toggle tree-label\" aria-expanded=\"{expanded}\">{}</button>\n",
+                html_escape::encode_text(segment)
+            ));
             html.push_str(&format!(
                 "            <button type=\"button\" class=\"tree-expand\" aria-expanded=\"{expanded}\" aria-label=\"Toggle option group\">{}</button>\n",
                 if expanded { "-" } else { "+" }
@@ -137,10 +130,13 @@ pub fn generate_html(options: &[OptionDoc]) -> Result<String, NixDocError> {
     output.push_str(&format!(
         r#"<div class="page-layout">
     <aside class="option-tree" id="option-tree" aria-label="Option navigation">
-        <p class="tree-title">Browse options</p>
+        <div class="tree-header">
+            <p class="tree-title">Browse Options</p>
+            <button type="button" class="tree-collapse-all" id="tree-collapse-all">Collapse all</button>
+        </div>
 {tree_html}    </aside>
     <main class="page-content">
-        <button type="button" class="tree-nav-toggle" id="tree-toggle" aria-controls="option-tree" aria-expanded="false">Browse options</button>
+        <button type="button" class="tree-nav-toggle" id="tree-toggle" aria-controls="option-tree" aria-expanded="false">OVERVIEW</button>
     <div class="masthead-top">
         <h1 class="eyebrow">Nix Options</h1>
         <div class="masthead-right">

@@ -1380,16 +1380,34 @@ fn test_html_option_tree_uses_stripped_names() -> Result<(), Box<dyn std::error:
                 condition: None,
             }],
         },
+        OptionDoc {
+            name: "options.programs.git.enable".to_string(),
+            description: None,
+            nix_type: "boolean".to_string(),
+            default_value: None,
+            example: None,
+            renamed_to: None,
+            declarations: vec![Declaration {
+                file_path: "git.nix".to_string(),
+                line_number: 1,
+                description: None,
+                condition: None,
+            }],
+        },
     ];
     let cli = Cli::parse_from(["program", "--strip-prefix"]);
     let options = filter_options(&options, &cli);
 
     let html = generate_html(&options)?;
 
-    assert!(html.contains("<span class=\"tree-label\">services</span>"));
-    assert!(!html.contains("<span class=\"tree-label\">options</span>"));
+    assert!(html.contains("class=\"tree-branch-toggle tree-label\" aria-expanded=\"true\">programs</button>"));
+    assert!(html.contains("class=\"tree-branch-toggle tree-label\" aria-expanded=\"true\">git</button>"));
+    assert!(html.contains("class=\"tree-branch-toggle tree-label\" aria-expanded=\"true\">services</button>"));
     assert!(html.contains("&lt;unsafe&gt;"));
-    assert!(html.contains("const optionNames = [\"services.nginx.enable\",\"services.<unsafe>.enable\"]"));
+    assert!(!html.contains("tree-branch-toggle tree-label\">options</button>"));
+    assert!(html.contains("const optionNames = [\"services.nginx.enable\",\"services.<unsafe>.enable\",\"programs.git.enable\"]"));
+    assert!(html.contains(">OVERVIEW</button>"));
+    assert!(html.contains("class=\"tree-collapse-all\" id=\"tree-collapse-all\">Collapse all</button>"));
     assert!(html.contains("runSearch(escapeRegex(optionName));"));
 
     Ok(())
