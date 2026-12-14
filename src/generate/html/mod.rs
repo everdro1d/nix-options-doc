@@ -5,8 +5,80 @@ use crate::error::NixDocError;
 use crate::OptionDoc;
 use comrak::Options as ComrakOptions;
 use render::CATEGORIES;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use template::{HTML_TEMPLATE_HEAD, SEARCH_SCRIPT_TEMPLATE};
+
+#[derive(Default)]
+struct TreeNode {
+    option_index: Option<usize>,
+    children: BTreeMap<String, TreeNode>,
+}
+
+fn insert_tree_option(nodes: &mut BTreeMap<String, TreeNode>, segments: &[&str], index: usize) {
+    let node = nodes.entry(segments[0].to_string()).or_default();
+    if segments.len() == 1 {
+        node.option_index = Some(index);
+    } else {
+        insert_tree_option(&mut node.children, &segments[1..], index);
+    }
+}
+
+fn build_option_tree(options: &[OptionDoc]) -> BTreeMap<String, TreeNode> {
+    let mut roots: BTreeMap<String, TreeNode> = BTreeMap::new();
+    for (index, option) in options.iter().enumerate() {
+        let segments: Vec<_> = option.name.split('.').collect();
+        insert_tree_option(&mut roots, &segments, index);
+    }
+    roots
+}
+
+fn render_tree_nodes(nodes: &BTreeMap<String, TreeNode>, depth: usize) -> String {
+    let mut html = String::from("<ul class=\"option-tree-list\">\n");
+    for (segment, node) in nodes {
+        html.push_str("    <li>\n");
+        if node.children.is_empty() {
+            if let Some(index) = node.option_index {
+                html.push_str(&format!(
+                    "        <button type=\"button\" class=\"tree-option\" data-option-index=\"{index}\">{}</button>\n",
+                    html_escape::encode_text(segment)
+                ));
+            } else {
+                html.push_str(&format!(
+                    "        <span class=\"tree-label\">{}</span>\n",
+                    html_escape::encode_text(segment)
+                ));
+            }
+        } else {
+            html.push_str("        <div class=\"tree-row\">\n");
+            if let Some(index) = node.option_index {
+                html.push_str(&format!(
+                    "            <button type=\"button\" class=\"tree-option\" data-option-index=\"{index}\">{}</button>\n",
+                    html_escape::encode_text(segment)
+                ));
+            } else {
+                html.push_str(&format!(
+                    "            <span class=\"tree-label\">{}</span>\n",
+                    html_escape::encode_text(segment)
+                ));
+            }
+            let expanded = depth == 0;
+            html.push_str(&format!(
+                "            <button type=\"button\" class=\"tree-expand\" aria-expanded=\"{expanded}\" aria-label=\"Toggle option group\">{}</button>\n",
+                if expanded { "-" } else { "+" }
+            ));
+            html.push_str("        </div>\n");
+            html.push_str(&format!(
+                "        <div class=\"tree-children\"{}>\n",
+                if expanded { "" } else { " hidden" }
+            ));
+            html.push_str(&render_tree_nodes(&node.children, depth + 1));
+            html.push_str("        </div>\n");
+        }
+        html.push_str("    </li>\n");
+    }
+    html.push_str("</ul>\n");
+    html
+}
 
 /// Generates an HTML document containing comprehensive documentation for NixOS module options.
 ///
@@ -45,6 +117,13 @@ pub fn generate_html(options: &[OptionDoc]) -> Result<String, NixDocError> {
         body.push_str(&article);
     }
 
+    let tree = build_option_tree(options);
+    let tree_html = if tree.is_empty() {
+        "<p class=\"tree-empty\">No options available</p>".to_string()
+    } else {
+        render_tree_nodes(&tree, 0)
+    };
+
     let mut legend = String::new();
     for (class, label) in CATEGORIES {
         if categories_present.contains(&(class, label)) {
@@ -56,7 +135,13 @@ pub fn generate_html(options: &[OptionDoc]) -> Result<String, NixDocError> {
     }
 
     output.push_str(&format!(
-        r#"    <div class="masthead-top">
+        r#"<div class="page-layout">
+    <aside class="option-tree" id="option-tree" aria-label="Option navigation">
+        <p class="tree-title">Browse options</p>
+{tree_html}    </aside>
+    <main class="page-content">
+        <button type="button" class="tree-nav-toggle" id="tree-toggle" aria-controls="option-tree" aria-expanded="false">Browse options</button>
+    <div class="masthead-top">
         <h1 class="eyebrow">Nix Options</h1>
         <div class="masthead-right">
             <p class="opt-count"><strong>{count}</strong> option{plural}</p>
@@ -87,9 +172,19 @@ pub fn generate_html(options: &[OptionDoc]) -> Result<String, NixDocError> {
 "#,
         count = options.len(),
         plural = if options.len() == 1 { "" } else { "s" },
+        tree_html = tree_html,
     ));
 
     output.push_str(&body);
+
+    output.push_str(&format!(
+        r#"    <p class="footer">generated with <a href="{}">{}</a></p>
+    </main>
+</div>
+"#,
+        option_env!("CARGO_PKG_REPOSITORY").unwrap_or(env!("CARGO_PKG_NAME")),
+        env!("CARGO_PKG_NAME")
+    ));
 
     // Inject the instant search script with its per-option search index.
     // The `</` guard prevents a description or example containing that
@@ -100,19 +195,22 @@ pub fn generate_html(options: &[OptionDoc]) -> Result<String, NixDocError> {
     let category_index_json = serde_json::to_string(&category_index)
         .map_err(|e| NixDocError::Serialization(e.to_string()))?
         .replace("</", "<\\/");
+    let option_names_json = serde_json::to_string(
+        &options
+            .iter()
+            .map(|option| option.name.as_str())
+            .collect::<Vec<_>>(),
+    )
+    .map_err(|e| NixDocError::Serialization(e.to_string()))?
+    .replace("</", "<\\/");
     output.push_str(
         &SEARCH_SCRIPT_TEMPLATE
             .replace("__SEARCH_INDEX__", &search_index_json)
-            .replace("__CATEGORY_INDEX__", &category_index_json),
+            .replace("__CATEGORY_INDEX__", &category_index_json)
+            .replace("__OPTION_NAMES__", &option_names_json),
     );
 
-    output.push_str(&format!(
-        r#"    <p class="footer">generated with <a href="{}">{}</a></p>
-</body>
-</html>"#,
-        option_env!("CARGO_PKG_REPOSITORY").unwrap_or(env!("CARGO_PKG_NAME")),
-        env!("CARGO_PKG_NAME")
-    ));
+    output.push_str("</body>\n</html>");
 
     Ok(output)
 }

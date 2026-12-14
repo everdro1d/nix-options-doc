@@ -10,16 +10,55 @@
 /// same order as the `.option` elements in the document; category
 /// filtering reads the `data-category` attribute already present on
 /// each `.option` element directly, so it needs no separate index.
+/// `__OPTION_NAMES__` maps the tree buttons' numeric indices to names.
 pub(super) const SEARCH_SCRIPT_TEMPLATE: &str = r#"    <script>
     (function () {
         const searchText = __SEARCH_INDEX__;
         const categoryIndex = __CATEGORY_INDEX__;
+        const optionNames = __OPTION_NAMES__;
         const input = document.getElementById('search-input');
         const status = document.getElementById('search-status');
         const options = document.querySelectorAll('.option');
         const legendButtons = document.querySelectorAll('.legend-chip');
+        const treeToggle = document.getElementById('tree-toggle');
+        const treeOptions = document.querySelectorAll('.tree-option');
+        const compactLayout = window.matchMedia('(max-width: 1199px)');
         const themeToggle = document.getElementById('theme-toggle');
         let activeCategory = null;
+
+        function setTreeOpen(open) {
+            document.body.classList.toggle('tree-open', open);
+            treeToggle.setAttribute('aria-expanded', String(open));
+        }
+
+        treeToggle.addEventListener('click', () => {
+            setTreeOpen(treeToggle.getAttribute('aria-expanded') !== 'true');
+        });
+
+        document.querySelectorAll('.tree-expand').forEach((button) => {
+            button.addEventListener('click', () => {
+                const children = button.parentElement.nextElementSibling;
+                const expanded = button.getAttribute('aria-expanded') !== 'true';
+                button.setAttribute('aria-expanded', String(expanded));
+                button.textContent = expanded ? '-' : '+';
+                children.hidden = !expanded;
+            });
+        });
+
+        function escapeRegex(text) {
+            return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
+        treeOptions.forEach((button) => {
+            button.addEventListener('click', () => {
+                const optionName = optionNames[Number(button.dataset.optionIndex)];
+                input.value = optionName;
+                activeCategory = null;
+                legendButtons.forEach((legendButton) => legendButton.classList.remove('active'));
+                runSearch(escapeRegex(optionName));
+                if (compactLayout.matches) setTreeOpen(false);
+            });
+        });
 
         function setThemeLabel(theme) {
             themeToggle.setAttribute(
@@ -137,8 +176,8 @@ pub(super) const SEARCH_SCRIPT_TEMPLATE: &str = r#"    <script>
                 : '';
         }
 
-        function runSearch() {
-            const query = input.value.trim();
+        function runSearch(queryOverride) {
+            const query = queryOverride === undefined ? input.value.trim() : queryOverride;
             input.classList.remove('invalid');
             status.classList.remove('invalid');
 
@@ -327,13 +366,96 @@ pub(super) const HTML_TEMPLATE_HEAD: &str = r#"<!DOCTYPE html>
 
         body {
             font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-            margin: 0 auto;
-            max-width: 840px;
-            padding: 2.5em 1.25em 4em;
+            margin: 0;
+            padding: 2.5em clamp(1.25em, 4vw, 5em) 4em;
             line-height: 1.6;
             color: var(--ink);
             background: var(--bg);
         }
+
+        .page-layout {
+            display: grid;
+            grid-template-columns: minmax(190px, 240px) minmax(0, 840px);
+            justify-content: end;
+            align-items: start;
+            gap: clamp(2em, 4vw, 4em);
+            width: 100%;
+            max-width: 1440px;
+            margin-left: auto;
+        }
+        .page-content { min-width: 0; width: 100%; max-width: 840px; }
+
+        .option-tree {
+            position: sticky;
+            top: 2em;
+            max-height: calc(100vh - 4em);
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding: 0.75em;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: var(--surface);
+            font-size: 0.86em;
+        }
+        .tree-title {
+            margin: 0 0 0.65em;
+            font-family: ui-monospace, "SF Mono", "Cascadia Code", monospace;
+            font-size: 0.8em;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--ink-muted);
+        }
+        .option-tree-list {
+            margin: 0;
+            padding: 0;
+            list-style: none;
+        }
+        .option-tree-list .option-tree-list {
+            margin-left: 0.45em;
+            padding-left: 0.65em;
+            border-left: 1px solid var(--line);
+        }
+        .option-tree-list li { min-width: 0; }
+        .tree-row {
+            display: flex;
+            align-items: center;
+            gap: 0.25em;
+            min-width: 0;
+        }
+        .tree-option, .tree-label {
+            min-width: 0;
+            padding: 0.2em 0;
+            color: var(--ink);
+            font: inherit;
+            text-align: left;
+            overflow-wrap: anywhere;
+        }
+        .tree-option {
+            border: 0;
+            background: transparent;
+            cursor: pointer;
+        }
+        .tree-option:hover { color: var(--accent); text-decoration: underline; }
+        .tree-label { color: var(--ink-muted); }
+        .tree-expand {
+            flex: 0 0 1.5em;
+            width: 1.5em;
+            height: 1.5em;
+            margin-left: auto;
+            padding: 0;
+            border: 1px solid var(--line);
+            border-radius: 4px;
+            background: var(--surface);
+            color: var(--ink-muted);
+            font: inherit;
+            line-height: 1;
+            cursor: pointer;
+        }
+        .tree-expand:hover { color: var(--ink); border-color: var(--accent); }
+        .tree-children[hidden] { display: none; }
+        .tree-empty { margin: 0; color: var(--ink-muted); font-size: 0.9em; }
+        .tree-nav-toggle { display: none; }
 
         a { color: var(--accent); text-decoration: none; }
         a:hover { text-decoration: underline; }
@@ -652,6 +774,46 @@ pub(super) const HTML_TEMPLATE_HEAD: &str = r#"<!DOCTYPE html>
             font-family: ui-monospace, "SF Mono", "Cascadia Code", monospace;
             font-size: 0.8em;
             color: var(--ink-muted);
+        }
+
+        @media (max-width: 1199px) {
+            body { padding-top: 4.5em; }
+            .page-layout {
+                display: block;
+                max-width: 840px;
+                margin-left: auto;
+            }
+            .option-tree {
+                display: none;
+                position: fixed;
+                z-index: 3;
+                top: 0;
+                bottom: 0;
+                left: 0;
+                width: min(85vw, 320px);
+                max-height: none;
+                padding: 3.75em 1em 1.5em;
+                border-radius: 0;
+                box-shadow: 0 0 2em color-mix(in srgb, #000 24%, transparent);
+            }
+            body.tree-open .option-tree { display: block; }
+            .tree-nav-toggle {
+                display: inline-flex;
+                position: fixed;
+                z-index: 4;
+                top: 0.75em;
+                left: 0.75em;
+                align-items: center;
+                min-height: 2.5em;
+                padding: 0.4em 0.75em;
+                border: 1px solid var(--line);
+                border-radius: 6px;
+                background: var(--surface);
+                color: var(--ink);
+                font: inherit;
+                cursor: pointer;
+            }
+            .tree-nav-toggle:hover { border-color: var(--accent); }
         }
 
         @media (max-width: 520px) {

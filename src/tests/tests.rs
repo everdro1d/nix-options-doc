@@ -1,5 +1,5 @@
 use super::*;
-use crate::generate::generate_markdown;
+use crate::generate::{generate_html, generate_markdown};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
@@ -1344,6 +1344,53 @@ fn test_renamed_option_link_resolution() -> Result<(), Box<dyn std::error::Error
         .as_deref()
         .unwrap()
         .contains("Use [`services.newName`](#services-newName) instead."));
+
+    Ok(())
+}
+
+#[test]
+fn test_html_option_tree_uses_stripped_names() -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+{
+    let options = vec![
+        OptionDoc {
+            name: "options.services.nginx.enable".to_string(),
+            description: None,
+            nix_type: "boolean".to_string(),
+            default_value: None,
+            example: None,
+            renamed_to: None,
+            declarations: vec![Declaration {
+                file_path: "nginx.nix".to_string(),
+                line_number: 1,
+                description: None,
+                condition: None,
+            }],
+        },
+        OptionDoc {
+            name: "options.services.<unsafe>.enable".to_string(),
+            description: None,
+            nix_type: "boolean".to_string(),
+            default_value: None,
+            example: None,
+            renamed_to: None,
+            declarations: vec![Declaration {
+                file_path: "unsafe.nix".to_string(),
+                line_number: 1,
+                description: None,
+                condition: None,
+            }],
+        },
+    ];
+    let cli = Cli::parse_from(["program", "--strip-prefix"]);
+    let options = filter_options(&options, &cli);
+
+    let html = generate_html(&options)?;
+
+    assert!(html.contains("<span class=\"tree-label\">services</span>"));
+    assert!(!html.contains("<span class=\"tree-label\">options</span>"));
+    assert!(html.contains("&lt;unsafe&gt;"));
+    assert!(html.contains("const optionNames = [\"services.nginx.enable\",\"services.<unsafe>.enable\"]"));
+    assert!(html.contains("runSearch(escapeRegex(optionName));"));
 
     Ok(())
 }
